@@ -26,7 +26,7 @@ use cupertino_protocols::server::layers::cupertino_layer_v1::{CupertinoLayerV1, 
 use cupertino_protocols::server::layers::cupertino_layers_v1::CupertinoLayersV1;
 use smithay::reexports::wayland_server::backend::{ClientId, GlobalId};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::reexports::wayland_server::{DisplayHandle, Resource, WEnum};
+use smithay::reexports::wayland_server::{DisplayHandle, Resource, WEnum, Weak};
 use smithay::wayland::compositor::with_states;
 
 use crate::state::Cupertino;
@@ -142,16 +142,17 @@ fn in_range(prop: usize, v: f64) -> bool {
     }
 }
 
-/// The role data of a layer's surface: the parent it belongs to.
+/// The role data of a layer's surface: the parent it belongs to, held weakly, as the parent's data map holds the layer.
 pub struct LayerSurfaceData {
-    pub parent: WlSurface,
+    pub parent: Weak<WlSurface>,
 }
 
-/// Per-object data of a layer: its parent and serial; `None` for an inert layer.
+/// Per-object data of a layer: its parent and serial; `None` for an inert layer. The surfaces are held weakly: the
+/// parent's state holds the object (its queued requests, its committed layers).
 pub struct LayerData {
-    parent: Option<WlSurface>,
+    parent: Option<Weak<WlSurface>>,
     /// The layer's own surface, which may become a layer again once this object is destroyed.
-    surface: Option<WlSurface>,
+    surface: Option<Weak<WlSurface>>,
     serial: u64,
     client: ClientId,
     /// A presentation: only x, y, opacity and scale, and none of the look requests.
@@ -159,11 +160,16 @@ pub struct LayerData {
 }
 
 impl LayerData {
+    /// The parent while it is alive.
+    fn parent(&self) -> Option<WlSurface> {
+        self.parent.as_ref().and_then(|p| p.upgrade().ok())
+    }
+
     fn queue(&self, op: Op) {
-        let Some(parent) = self.parent.as_ref().filter(|p| p.is_alive()) else {
+        let Some(parent) = self.parent() else {
             return;
         };
-        with_states(parent, |states| {
+        with_states(&parent, |states| {
             states
                 .cached_state
                 .get::<LayerOps>()
@@ -174,13 +180,13 @@ impl LayerData {
 
     /// The layers of the parent in glass group `group` once its pending requests apply, this layer left out.
     fn in_group(&self, group: u32) -> usize {
-        let Some(parent) = self.parent.as_ref().filter(|p| p.is_alive()) else {
+        let Some(parent) = self.parent() else {
             return 0;
         };
-        let mut groups: Vec<(u64, u32)> = with_parent(parent, |layers| {
+        let mut groups: Vec<(u64, u32)> = with_parent(&parent, |layers| {
             layers.iter().map(|l| (l.serial, l.group)).collect()
         });
-        with_states(parent, |states| {
+        with_states(&parent, |states| {
             for (serial, op) in &states.cached_state.get::<LayerOps>().pending().ops {
                 match op {
                     Op::Create { .. } => groups.push((*serial, 0)),
@@ -321,12 +327,13 @@ pub fn present(parent: &WlSurface, now: f64, reduce_motion: bool) -> Vec<LayerDr
     with_parent(parent, |layers| {
         let mut out: Vec<LayerDraw> = layers
             .iter_mut()
-            .filter(|l| l.surface.is_alive() && !l.whole)
-            .map(|l| {
+            .filter(|l| !l.whole)
+            .filter_map(|l| {
+                let surface = l.surface.upgrade().ok()?;
                 l.start(now, reduce_motion);
-                LayerDraw {
+                Some(LayerDraw {
                     serial: l.serial,
-                    surface: l.surface.clone(),
+                    surface,
                     x: l.value(0, now),
                     y: l.value(1, now),
                     width: l.value(2, now),
@@ -347,7 +354,7 @@ pub fn present(parent: &WlSurface, now: f64, reduce_motion: bool) -> Vec<LayerDr
                     edge: l.edge,
                     tint: l.tint,
                     content_blur: l.value(CONTENT_BLUR, now).clamp(0.0, MAX_CONTENT_BLUR),
-                }
+                })
             })
             .collect();
         out.sort_by_key(|l| l.raised);
@@ -463,7 +470,7 @@ impl Cupertino {
                             surface,
                             resource,
                             whole,
-                        } => layers.push(LayerModel::new(serial, surface, resource, whole)),
+                        } => layers.push(LayerModel::new(serial, &surface, &resource, whole)),
                         Op::Destroy => layers.retain(|l| l.serial != serial),
                         op => {
                             if let Some(l) = layers.iter_mut().find(|l| l.serial == serial) {
@@ -485,7 +492,7 @@ impl Cupertino {
             states
                 .data_map
                 .get::<LayerSurfaceData>()
-                .map(|d| d.parent.clone())
+                .and_then(|d| d.parent.upgrade().ok())
         })
     }
 
@@ -537,18 +544,14 @@ impl Cupertino {
             let Some(data) = layer.data::<LayerData>().filter(|_| layer.is_alive()) else {
                 continue;
             };
-            let shown = data
-                .parent
-                .as_ref()
-                .filter(|p| p.is_alive())
-                .and_then(|parent| {
-                    with_parent(parent, |layers| {
-                        layers
-                            .iter()
-                            .find(|l| l.serial == data.serial)
-                            .map(|l| (l.value(prop, now), l.velocity(prop, now)))
-                    })
-                });
+            let shown = data.parent().and_then(|parent| {
+                with_parent(&parent, |layers| {
+                    layers
+                        .iter()
+                        .find(|l| l.serial == data.serial)
+                        .map(|l| (l.value(prop, now), l.velocity(prop, now)))
+                })
+            });
             let (value, velocity) = shown.unwrap_or((initial(prop), 0.0));
             layer.replaced(serial, value, velocity);
         }

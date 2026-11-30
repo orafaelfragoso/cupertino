@@ -7,6 +7,7 @@ use cupertino_animation::LayerCurve;
 use cupertino_animation::LayerProperty;
 use cupertino_protocols::server::layers::cupertino_layer_v1::CupertinoLayerV1;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::{Resource, Weak};
 use smithay::wayland::compositor::with_states;
 
 use super::ops::Op;
@@ -64,13 +65,39 @@ pub(super) fn initial(prop: usize) -> f64 {
     }
 }
 
+/// The layer object a model answers, held weakly: the model lives in its parent's data map, and the object's data names
+/// the parent, so a strong handle would keep both alive past their client. Events to an object that is gone are dropped.
+pub(super) struct LayerEvents(Weak<CupertinoLayerV1>);
+
+impl LayerEvents {
+    pub(super) fn replaced(&self, serial: u32, value: f64, velocity: f64) {
+        if let Ok(layer) = self.0.upgrade() {
+            layer.replaced(serial, value, velocity);
+        }
+    }
+
+    pub(super) fn finished(&self, serial: u32) {
+        if let Ok(layer) = self.0.upgrade() {
+            layer.finished(serial);
+        }
+    }
+
+    pub(super) fn settled(&self) {
+        if let Ok(layer) = self.0.upgrade() {
+            layer.settled();
+        }
+    }
+}
+
 /// A committed layer of a parent.
 pub struct LayerModel {
     pub serial: u64,
-    pub surface: WlSurface,
+    /// The layer's surface, held weakly: its data names the parent ([`LayerSurfaceData`](super::LayerSurfaceData)),
+    /// whose data map holds this model.
+    pub surface: Weak<WlSurface>,
     /// The parent's own presentation (`get_presentation`), not a layer drawn over it.
     pub whole: bool,
-    pub(super) resource: CupertinoLayerV1,
+    pub(super) resource: LayerEvents,
     pub(super) props: [LayerProperty; PROPERTIES],
     /// The serial of each property's running animation.
     pub(super) running: [Option<u32>; PROPERTIES],
@@ -103,16 +130,16 @@ pub struct LayerModel {
 impl LayerModel {
     pub(super) fn new(
         serial: u64,
-        surface: WlSurface,
-        resource: CupertinoLayerV1,
+        surface: &WlSurface,
+        resource: &CupertinoLayerV1,
         whole: bool,
     ) -> Self {
         let props = std::array::from_fn(|i| LayerProperty::new(initial(i)));
         Self {
             serial,
-            surface,
+            surface: surface.downgrade(),
             whole,
-            resource,
+            resource: LayerEvents(resource.downgrade()),
             props,
             running: [None; PROPERTIES],
             motion: [None; PROPERTIES],
@@ -137,7 +164,10 @@ impl LayerModel {
     /// The content's size in logical points, (0, 0) before its first buffer.
     pub fn content_size(&self) -> (f64, f64) {
         use smithay::backend::renderer::utils::RendererSurfaceStateUserData;
-        with_states(&self.surface, |states| {
+        let Ok(surface) = self.surface.upgrade() else {
+            return (0.0, 0.0);
+        };
+        with_states(&surface, |states| {
             states
                 .data_map
                 .get::<RendererSurfaceStateUserData>()

@@ -305,17 +305,17 @@ covers (the whole output at logical size, or an optional region at device pixels
 text; an image over 16 MiB is refused with a request for a smaller region. Cancellation and stdin EOF close the native lease and release owned input. Queues, messages, images,
 publication sizes, waits and stalled stdout writes have explicit bounds. Tool discovery works offline.
 
-The checkout registers the installed controller for agent hosts working in it, and only there:
-`.codex/config.toml` for the [Codex MCP host](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) (loaded once
-the checkout is a trusted project) and `.mcp.json` for Claude Code (approved once when it asks). Both run
+The installed controller is registered once for the maintainer's user, not in this checkout: `[mcp_servers.cupertino]`
+in `~/.codex/config.toml` for the [Codex MCP host](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) and
+`claude mcp add --scope user cupertino -- /usr/bin/cupertino-control --mcp` for Claude Code. Both run
 `/usr/bin/cupertino-control --mcp` and pass the host's `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY` through, so the
-bridge follows the session the host runs in. Do not add a user-wide registration as well. Check the result from the
-checkout with `codex mcp get cupertino` or `claude mcp get cupertino`.
+bridge follows the session the host runs in. Check the result with `codex mcp get cupertino` or
+`claude mcp get cupertino`.
 
 For a development candidate, use a stable staged binary path outside the disposable build target.
 Choose `gpt-6.1-terra` in the host; this bridge requires no API client or new credential.
 A host connection refresh is separate from restarting Cupertino. Host MCP tool approval and native desktop consent
-are separate gates. The project Codex configuration approves this one server's tools
+are separate gates. The user Codex configuration approves this one server's tools
 (`default_tools_approval_mode = "approve"`), which a host with approval policy `never` needs; the compositor still
 asks the person natively the first time the app requests control.
 Check the real Counter and Forms examples through the shipped Rust MCP adapter, the supervised controller and the

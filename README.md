@@ -124,7 +124,7 @@ Apps can be written in Rust with CupertinoKit ([Getting started with Kit](docs/s
 Cupertino is developed with AI coding agents and is built to be operated by them.
 
 - **Desktop control over MCP.** `cupertino-control --mcp` is an MCP server that lets an agent such as Claude Code or Codex read windows and their controls, act on them, move the pointer, type and take screenshots of the session it runs in. The person stays in charge: each app asks once, the answer is remembered, and Settings › Privacy › Desktop Control and Screen Capture can turn it off at once. Authentication prompts and protected panels are never exposed, and `Ctrl+Alt+Escape` ends any run.
-- **Agent skills in the repository.** `.agents/skills/` holds skills for reviewing the codebase, writing Rust in the project's style, testing a change inside the running desktop and controlling it.
+- **Agent skills.** The skills for reviewing the codebase, writing Rust in the project's style, testing a change inside the running desktop and controlling it live in the maintainer's user scope (`~/.agents/skills/`, linked into `~/.claude/skills/` and `~/.codex/skills/`), not in this repository.
 
 ## Contributing
 

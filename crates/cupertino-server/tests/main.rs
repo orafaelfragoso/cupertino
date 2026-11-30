@@ -21,6 +21,8 @@ mod host_spawning;
 mod keyboard_panels;
 #[path = "keymap-fallback.rs"]
 mod keymap_fallback;
+#[path = "layer-release.rs"]
+mod layer_release;
 #[path = "live-settings-deadlines.rs"]
 mod live_settings_deadlines;
 #[path = "lock-screen.rs"]

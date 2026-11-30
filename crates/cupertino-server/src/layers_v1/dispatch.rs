@@ -17,16 +17,16 @@ use cupertino_protocols::server::layers::cupertino_layers_v1::{
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum, Weak,
 };
 use smithay::wayland::compositor::{get_role, give_role, with_states};
 
 use super::ops::Op;
 use super::{
     held, in_range, presented, property_index, with_parent, BlendRole, GlassEdge, LayerData,
-    LayerOps, LayerSurfaceData, VibrantWeight, BEZIER_Y, LAYER_ROLE, MAX_ANIMATIONS, MAX_EXTENT,
-    MAX_PER_CLIENT, MAX_PER_GROUP, MAX_PER_PARENT, NEXT_SERIAL, NO_GLASS, POPUP_VERSION,
-    SOFT_EDGE_VERSION, VARIANT_VERSION,
+    LayerOps, LayerSurfaceData, ParentLayers, VibrantWeight, BEZIER_Y, LAYER_ROLE, MAX_ANIMATIONS,
+    MAX_EXTENT, MAX_PER_CLIENT, MAX_PER_GROUP, MAX_PER_PARENT, NEXT_SERIAL, NO_GLASS,
+    POPUP_VERSION, SOFT_EDGE_VERSION, VARIANT_VERSION,
 };
 use crate::glass_look::GlassLook;
 use crate::state::Cupertino;
@@ -153,7 +153,7 @@ impl Dispatch<CupertinoLayersV1, ()> for Cupertino {
                 with_states(&surface, |s| {
                     s.data_map
                         .insert_if_missing_threadsafe(|| LayerSurfaceData {
-                            parent: parent.clone(),
+                            parent: parent.downgrade(),
                         });
                     *s.data_map
                         .get_or_insert_threadsafe(HasLayer::default)
@@ -163,8 +163,8 @@ impl Dispatch<CupertinoLayersV1, ()> for Cupertino {
                 });
                 let serial = NEXT_SERIAL.fetch_add(1, Ordering::Relaxed);
                 let data = LayerData {
-                    parent: Some(parent.clone()),
-                    surface: Some(surface.clone()),
+                    parent: Some(parent.downgrade()),
+                    surface: Some(surface.downgrade()),
                     serial,
                     client: client.id(),
                     whole: false,
@@ -228,8 +228,8 @@ impl Dispatch<CupertinoLayersV1, ()> for Cupertino {
                 *state.layers.held.entry(client.id()).or_default() += 1;
                 let serial = NEXT_SERIAL.fetch_add(1, Ordering::Relaxed);
                 let data = LayerData {
-                    parent: Some(surface.clone()),
-                    surface: Some(surface.clone()),
+                    parent: Some(surface.downgrade()),
+                    surface: Some(surface.downgrade()),
                     serial,
                     client: client.id(),
                     whole: true,
@@ -557,19 +557,16 @@ impl Dispatch<CupertinoLayerV1, LayerData> for Cupertino {
     }
 
     fn destroyed(state: &mut Self, client: ClientId, _: &CupertinoLayerV1, data: &LayerData) {
-        if let Some(surface) = data
-            .surface
-            .as_ref()
-            .filter(|s| !data.whole && s.is_alive())
-        {
-            with_states(surface, |s| {
+        let alive = |s: &Option<Weak<WlSurface>>| s.as_ref().and_then(|s| s.upgrade().ok());
+        if let Some(surface) = alive(&data.surface).filter(|_| !data.whole) {
+            with_states(&surface, |s| {
                 if let Some(live) = s.data_map.get::<HasLayer>() {
                     *live.0.lock().unwrap() = false;
                 }
             });
         }
-        if let Some(surface) = data.parent.as_ref().filter(|s| data.whole && s.is_alive()) {
-            with_states(surface, |s| {
+        if let Some(surface) = alive(&data.parent).filter(|_| data.whole) {
+            with_states(&surface, |s| {
                 if let Some(held) = s.data_map.get::<HasPresentation>() {
                     *held.0.lock().unwrap() = false;
                 }
@@ -584,11 +581,28 @@ impl Dispatch<CupertinoLayerV1, LayerData> for Cupertino {
     }
 }
 
-/// Forget the layers of a destroyed layer surface at once, and a client's count with its last layer.
+/// Forget the layers of a destroyed layer surface at once, every layer of a destroyed parent (its presentation's too)
+/// and the requests queued on it, and a client's count with its last layer. A layer object destroyed while its parent
+/// lives stays drawn until the parent's next commit, as the protocol says, holding neither its surface nor its object.
 pub fn surface_destroyed(state: &mut Cupertino, surface: &WlSurface) {
-    if let Some(parent) = Cupertino::layer_parent(surface).filter(|p| p.is_alive()) {
+    if let Some(parent) = Cupertino::layer_parent(surface) {
         with_parent(&parent, |layers| layers.retain(|l| l.surface != *surface));
     }
+    let gone = with_states(surface, |s| {
+        let layers = s
+            .data_map
+            .get::<ParentLayers>()
+            .map(|l| std::mem::take(&mut *l.0.lock().unwrap()));
+        let mut ops = s.cached_state.get::<LayerOps>();
+        let queued = (
+            std::mem::take(&mut ops.pending().ops),
+            std::mem::take(&mut ops.current().ops),
+        );
+        (layers, queued)
+    });
+    // dropped outside the surface's state: each queued animation lets its client's count go as it drops
+    drop(gone);
+    state.layers.parents.retain(|p| p != surface);
     state.layers.held.retain(|_, n| *n > 0);
     state.layers.queued.retain(|_, n| Arc::strong_count(n) > 1);
 }

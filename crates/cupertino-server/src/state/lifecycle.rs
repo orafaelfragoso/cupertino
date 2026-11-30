@@ -69,6 +69,7 @@ impl Cupertino {
         }
         self.control_release_observations(now);
         self.sync_button_access();
+        self.seat_let_go();
         let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
         self.refresh_shortcut_inhibitors(focus.as_ref());
         self.refresh_pointer_constraints(focus.as_ref());
@@ -290,6 +291,34 @@ impl Cupertino {
         self.end_popup_grab_for_focus(surface.as_ref());
         let keyboard = self.seat.get_keyboard().unwrap();
         keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
+    }
+
+    /// Let the seat go of a surface that is gone. The pointer's and the keyboard's focus otherwise keep it until the
+    /// next motion or focus change, and with it what its state holds past its client: a synchronized subsurface's commit
+    /// waiting for its parent, with the client's buffer and pool. The pointer goes to what is under it now, else to
+    /// nothing; the keyboard back to the key window, else to nothing.
+    fn seat_let_go(&mut self) {
+        let gone = |s: Option<WlSurface>| s.is_some_and(|s| !s.is_alive());
+        if gone(self.pointer.current_focus()) {
+            let pos = self.pointer.current_location();
+            let under = self.surface_under(pos);
+            let time = std::time::Duration::from(self.clock.now()).as_millis() as u32;
+            self.send_pointer_motion(under, pos, time, None);
+            // a grab kept the focus where it was
+            if gone(self.pointer.current_focus()) {
+                self.send_pointer_motion(None, pos, time, None);
+            }
+        }
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        if gone(keyboard.current_focus()) {
+            self.restore_keyboard_focus();
+            // the lock or the authentication prompt refused the key window
+            if gone(keyboard.current_focus()) {
+                keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
+            }
+        }
     }
 
     /// Give the keyboard back to the key window.

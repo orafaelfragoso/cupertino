@@ -16,7 +16,7 @@ swash = "0.2.10"
 
 [dev-dependencies]
 cupertino-geometry = { path = "../cupertino-geometry" }
-gungraun = "=0.20.0"
+gungraun = "=0.20.1"
 
 [[bench]]
 name = "instructions"

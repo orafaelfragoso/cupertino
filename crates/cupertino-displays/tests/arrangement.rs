@@ -2,7 +2,8 @@
 //! by the same rules.
 
 use cupertino_displays::arrangement::{
-    check, free_place, reachable_point, relocate, Area, ArrangementError, COORDINATE_LIMIT,
+    check, free_place, reachable_point, relocate, snap, Area, ArrangementError, COORDINATE_LIMIT,
+    SHARED_EDGE,
 };
 
 const LEFT: Area = Area::new(0.0, 0.0, 1920.0, 1080.0);
@@ -168,4 +169,52 @@ fn area_edges_and_containment_are_half_open() {
     }
     assert!(!LEFT.overlaps(&RIGHT));
     assert!(LEFT.overlaps(&LEFT));
+}
+
+#[test]
+fn a_dragged_display_comes_to_rest_touching_the_nearest_edge_and_lines_up_when_close() {
+    let small = |x: f64, y: f64| Area::new(x, y, 1280.0, 800.0);
+    for (name, wanted, within, expected) in [
+        // dropped a little away from the right edge: pulled onto it, where it was dropped along it
+        ("right, loose", small(2000.0, 300.0), 0.0, (1920.0, 300.0)),
+        // dropped overlapping from above: put above, not on top of it
+        ("above", small(400.0, -700.0), 0.0, (400.0, -800.0)),
+        ("below", small(300.0, 1000.0), 0.0, (300.0, 1080.0)),
+        ("left", small(-1300.0, 100.0), 0.0, (-1280.0, 100.0)),
+        // near enough to the top edge's line: lined up with it
+        (
+            "lined up with the top",
+            small(2000.0, 30.0),
+            50.0,
+            (1920.0, 0.0),
+        ),
+        // near enough to the bottom edge's line
+        (
+            "lined up with the bottom",
+            small(2000.0, 300.0),
+            50.0,
+            (1920.0, 280.0),
+        ),
+        // near enough to the centre
+        ("centred", small(320.0, -900.0), 50.0, (320.0, -800.0)),
+        // so far down that it would share almost nothing: kept sharing the least edge
+        (
+            "shares an edge",
+            small(1950.0, 1070.0),
+            0.0,
+            (1920.0, 1080.0 - SHARED_EDGE),
+        ),
+        ("whole points", small(1930.4, 10.6), 0.0, (1920.0, 11.0)),
+    ] {
+        assert_eq!(snap(&[LEFT], wanted, within), expected, "{name}");
+    }
+    // among two, never onto either of them
+    let (x, y) = snap(&[LEFT, RIGHT], small(1500.0, 500.0), 0.0);
+    let placed = small(x, y);
+    assert!(
+        !placed.overlaps(&LEFT) && !placed.overlaps(&RIGHT),
+        "{placed:?}"
+    );
+    // alone it stays where it was put
+    assert_eq!(snap(&[], small(12.3, -4.6), 10.0), (12.0, -5.0));
 }

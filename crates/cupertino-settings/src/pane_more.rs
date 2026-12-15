@@ -4,7 +4,7 @@
 
 use cupertino_defaults::notifications::AlertStyle;
 
-use crate::controls::{Chart, Control, Value, MUTE_BELOW};
+use crate::controls::{Chart, Control, Placed, Value, MUTE_BELOW};
 use crate::live::{
     BatteryExtras, ChargePoint, Interface, KnownNetwork, Live, Monitor, Reading, Vpn, Wifi,
 };
@@ -32,6 +32,8 @@ pub enum More {
     Refresh(usize),
     /// Where a display lies against the first one, by index of `Live::displays`.
     Arrange(usize),
+    /// The displays where they lie against each other, dragged into place.
+    Arrangement,
     KeyboardBacklight,
     SlowKeysDelay,
     MouseKeysDelay,
@@ -607,6 +609,33 @@ pub fn arrange_row(index: usize, monitors: &[Monitor]) -> Option<Row> {
     ))
 }
 
+/// The displays where they lie against each other, to drag into place; none with one display, or while a display has
+/// no place or size yet.
+pub fn arrangement_row(monitors: &[Monitor]) -> Option<Row> {
+    if monitors.len() < 2 {
+        return None;
+    }
+    let displays = monitors
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            Some(Placed {
+                title: m.title.clone(),
+                at: m.position?,
+                size: m.logical?,
+                main: i == 0,
+                movable: m.connector.is_some(),
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(row(
+        ControlId::More(More::Arrangement),
+        "Arrangement",
+        Control::Arrangement { displays },
+        Backend::Service("SetPosition"),
+    ))
+}
+
 // ---- Keyboard and accessibility -----------------------------------------------------------------------------------
 
 /// The delays of the slow keys filter, in milliseconds.
@@ -936,6 +965,23 @@ pub fn change(more: More, value: Value, settings: &mut Settings, live: &Live) ->
                     })]
                 }
                 _ => Vec::new(),
+            }
+        }
+        More::Arrangement => {
+            let Value::Place { index, x, y } = value else {
+                return Vec::new();
+            };
+            match live
+                .displays
+                .ready()
+                .and_then(|d| d.get(index)?.connector.clone())
+            {
+                Some(connector) => vec![Effect::Service(Call::SetDisplayPosition {
+                    connector,
+                    x,
+                    y,
+                })],
+                None => Vec::new(),
             }
         }
         More::KeyboardBacklight => vec![Effect::Service(Call::SetKeyboardBacklight(fraction))],

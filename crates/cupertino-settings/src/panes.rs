@@ -1753,6 +1753,24 @@ pub fn sections(pane: PaneId, settings: &Settings, session: Session, live: &Live
                     footer: None,
                 }],
             };
+            // with more than one display, where they lie against each other comes first, to drag into place
+            if let Some(arrangement) = live
+                .displays
+                .ready()
+                .and_then(|m| crate::pane_more::arrangement_row(m))
+            {
+                out.insert(
+                    0,
+                    Section {
+                        header: None,
+                        rows: vec![arrangement],
+                        footer: Some(
+                            "Drag the displays to arrange them. The display with the white bar shows the menu bar."
+                                .to_owned(),
+                        ),
+                    },
+                );
+            }
             // only a display with a backlight has a brightness to set
             if let Reading::Ready(value) = live.brightness {
                 out.push(Section {

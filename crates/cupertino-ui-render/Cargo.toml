@@ -23,7 +23,7 @@ tiny-skia = { version = "0.12", default-features = false, features = ["std", "si
 tracing = "0.1"
 
 [dev-dependencies]
-gungraun = "=0.20.0"
+gungraun = "=0.20.1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [[bench]]

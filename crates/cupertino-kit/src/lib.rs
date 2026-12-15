@@ -134,11 +134,12 @@ pub mod theme {
 pub mod controls {
     pub use cupertino_ui_controls::{
         caret_blinking, caret_opacity, paint_glass_edge, striped_element, unobscured_insets,
-        AccountLook, AppIcon, AppIconRow, Badge, BarChart, BarState, BareField, BareSecureField,
-        BatteryMeter, Button, ButtonRole, ButtonStyle, CalendarDate, CalloutPointer, Canvas,
-        CaretBlink, ChartBar, ChartColor, CheckBox, ChoiceState, ColorWell, Column, ColumnWidth,
-        ComboBox, CompactButton, ContextMenu, DatePart, DatePicker, DatePickerState, Dialog,
-        DialogAction, DialogButton, DialogKind, DisclosureButton, DisclosureStyle, DividerState,
+        AccountLook, AppIcon, AppIconRow, ArrangedDisplay, ArrangementSnap, ArrangementState,
+        Badge, BarChart, BarState, BareField, BareSecureField, BatteryMeter, Button, ButtonRole,
+        ButtonStyle, CalendarDate, CalloutPointer, Canvas, CaretBlink, ChartBar, ChartColor,
+        CheckBox, ChoiceState, ColorWell, Column, ColumnWidth, ComboBox, CompactButton,
+        ContextMenu, DatePart, DatePicker, DatePickerState, Dialog, DialogAction, DialogButton,
+        DialogKind, DisclosureButton, DisclosureStyle, DisplayArrangement, DividerState,
         EditorState, FieldState, FilePreview, FormBackground, FormGroup, FormHeader, FormRow,
         FrameClock, FullWidthSegmentedControl, GlassEdge, Grid, GroupWindow, Handler, HeaderToggle,
         Icon, IconDirection, IconTile, Image, ImageFit, ImageSource, InlinePopUpButton, ListState,

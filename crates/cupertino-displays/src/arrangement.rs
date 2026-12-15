@@ -5,7 +5,8 @@
 //! mirroring, so two displays showing the same area would be two views of one place). A display that comes back to a
 //! place another display has taken meanwhile goes beside the others instead ([`free_place`]). What was on a display
 //! that went away keeps its place relative to the display's top-left corner ([`relocate`]), and a point that no display
-//! covers any more is brought onto the nearest one ([`reachable_point`]).
+//! covers any more is brought onto the nearest one ([`reachable_point`]). A display dragged in the arrangement comes to
+//! rest beside another, touching it ([`snap`]).
 
 use std::fmt;
 
@@ -144,4 +145,58 @@ pub fn reachable_point(areas: &[Area], p: (f64, f64)) -> Option<(f64, f64)> {
         .iter()
         .min_by(|a, b| distance(a).total_cmp(&distance(b)))
         .map(|a| a.nearest(p))
+}
+
+/// The least length, in points, that a display put beside another shares with it along their common edge, so the
+/// pointer can always cross from one to the other; a shorter display shares its whole length.
+pub const SHARED_EDGE: f64 = 64.0;
+
+/// Where a display dragged to `wanted` comes to rest among `others`, as the arrangement of the displays settings sets
+/// it: touching one of them along an edge they share for at least [`SHARED_EDGE`], overlapping none, at the place of
+/// that kind nearest `wanted`. Along the shared edge it lines up with the other display's start, end or centre when
+/// one of them is within `align_within` points. Without others it stays at `wanted`. The result is in whole points.
+pub fn snap(others: &[Area], wanted: Area, align_within: f64) -> (f64, f64) {
+    if others.is_empty() {
+        return (wanted.x.round(), wanted.y.round());
+    }
+    let mut best: Option<((f64, f64), f64)> = None;
+    for o in others {
+        let across_y = along(wanted.y, wanted.h, o.y, o.h, align_within);
+        let across_x = along(wanted.x, wanted.w, o.x, o.w, align_within);
+        let places = [
+            (o.right(), across_y),
+            (o.x - wanted.w, across_y),
+            (across_x, o.y - wanted.h),
+            (across_x, o.bottom()),
+        ];
+        for (x, y) in places {
+            let (x, y) = (x.round(), y.round());
+            let placed = Area::new(x, y, wanted.w, wanted.h);
+            if others.iter().any(|other| other.overlaps(&placed)) {
+                continue;
+            }
+            let distance = (x - wanted.x).hypot(y - wanted.y);
+            if best.is_none_or(|(_, d)| distance < d) {
+                best = Some(((x, y), distance));
+            }
+        }
+    }
+    best.map_or_else(|| free_place(others, wanted), |(place, _)| place)
+}
+
+/// The start of a span `len` long that wants to start at `start`, beside a span from `other` `other_len` long: lined
+/// up with the other's start, end or centre when one is within `within`, and sharing at least [`SHARED_EDGE`] with it.
+fn along(start: f64, len: f64, other: f64, other_len: f64, within: f64) -> f64 {
+    let lined_up = [
+        other,
+        other + other_len - len,
+        other + (other_len - len) / 2.0,
+    ]
+    .into_iter()
+    .map(|p| (p, (p - start).abs()))
+    .filter(|(_, d)| *d <= within)
+    .min_by(|a, b| a.1.total_cmp(&b.1))
+    .map_or(start, |(p, _)| p);
+    let shared = SHARED_EDGE.min(len).min(other_len);
+    lined_up.clamp(other - len + shared, other + other_len - shared)
 }

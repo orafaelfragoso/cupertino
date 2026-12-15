@@ -4,17 +4,20 @@
 
 use std::collections::HashMap;
 
+use cupertino_displays::arrangement::Area;
 use cupertino_kit::controls::{
     AppIcon, AppIconRow, BarChart, ChartBar, ChartColor, FormGroup, FormHeader, FormRow,
     FullWidthSegmentedControl, IconTile, ImageSource, InlinePopUpButton, NavigationRow, PaneHeader,
     PopUpButton, Progress, SegmentedControl, Slider, SliderStyle, Swatch, SwatchFill, SwatchLook,
     TextRole, ThumbnailTile, TileColor, Wrap,
 };
-use cupertino_kit::controls::{Canvas, IconDirection, Image, ImageFit};
+use cupertino_kit::controls::{
+    ArrangedDisplay, Canvas, DisplayArrangement, IconDirection, Image, ImageFit,
+};
 use cupertino_kit::core::{
     Change, Event, EventCx, MeasureCx, PaintCx, Propagation, SemanticsCx, Widget, Window,
 };
-use cupertino_kit::geometry::{Insets, Rect, Size};
+use cupertino_kit::geometry::{Insets, Point, Rect, Size};
 use cupertino_kit::layout::{Constraints, ContainerKind, Flex, Justify, LayoutSpec, Measured};
 use cupertino_kit::prelude::*;
 use cupertino_kit::render::{Paint, PaintOp, Shape};
@@ -22,7 +25,7 @@ use cupertino_kit::text::{AttributedText, FontWeight, TextStyle};
 use cupertino_kit::theme::{ColorRole, StateVariant};
 
 use super::Message;
-use crate::controls::{metrics, Control, SwatchKind, Value};
+use crate::controls::{metrics, Control, Placed, SwatchKind, Value};
 use crate::pages::{Block, SubPage};
 use crate::pane::{Enclosure, PaneId};
 use crate::panes::{ControlId, Row, Section};
@@ -393,12 +396,71 @@ fn control(row: &Row, name: &str, view: &View<'_>) -> Option<Element<Message>> {
             time_labels: chart.time_labels.clone(),
             height: CHART_HEIGHT,
         }),
+        Control::Arrangement { displays } => arrangement(displays, name, enabled, id),
     };
     Some(control.key(control_key(id)))
 }
 
 /// The height of a chart's plot.
 const CHART_HEIGHT: f64 = 110.0;
+/// The height of the drawing of the displays' arrangement.
+const ARRANGEMENT_HEIGHT: f64 = 180.0;
+
+/// The displays of an arrangement, to drag into place: a display let go rests beside the nearest other one, as
+/// [`cupertino_displays::arrangement::snap`] puts it, and commits its place.
+fn arrangement(displays: &[Placed], name: &str, enabled: bool, id: ControlId) -> Element<Message> {
+    let frame = |p: &Placed| {
+        Rect::new(
+            f64::from(p.at.0),
+            f64::from(p.at.1),
+            f64::from(p.size.0),
+            f64::from(p.size.1),
+        )
+    };
+    let areas: Vec<Area> = displays
+        .iter()
+        .map(|p| {
+            let f = frame(p);
+            Area::new(f.min_x(), f.min_y(), f.width(), f.height())
+        })
+        .collect();
+    let snap = move |index: usize, at: Rect, within: f64| {
+        let others: Vec<Area> = areas
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != index)
+            .map(|(_, a)| *a)
+            .collect();
+        let wanted = Area::new(at.min_x(), at.min_y(), at.width(), at.height());
+        let (x, y) = cupertino_displays::arrangement::snap(&others, wanted, within);
+        Point::new(x, y)
+    };
+    Element::new(DisplayArrangement {
+        label: name.to_owned(),
+        displays: displays
+            .iter()
+            .map(|p| ArrangedDisplay {
+                name: p.title.clone(),
+                frame: frame(p),
+                main: p.main,
+                movable: p.movable,
+            })
+            .collect(),
+        height: ARRANGEMENT_HEIGHT,
+        enabled,
+        snap: Box::new(snap),
+        on_move: Some(Box::new(move |index, at: Point| {
+            Message::Commit(
+                id,
+                Value::Place {
+                    index,
+                    x: at.x.round() as i32,
+                    y: at.y.round() as i32,
+                },
+            )
+        })),
+    })
+}
 /// The width of each slider of a pair sharing one row.
 const PAIRED_SLIDER_WIDTH: f64 = 200.0;
 /// Between a slider and the end labels under it.
@@ -884,6 +946,7 @@ fn row(row: &Row, names: &Names, view: &View<'_>) -> Element<Message> {
             | Control::Chart(_)
             | Control::Tiles { .. }
             | Control::Preview { .. }
+            | Control::Arrangement { .. }
     ) {
         let mut children = Vec::new();
         if !label.is_empty() {

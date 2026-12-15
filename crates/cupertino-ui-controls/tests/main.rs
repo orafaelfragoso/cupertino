@@ -5,6 +5,8 @@
 mod support;
 
 mod dialog;
+#[path = "display-arrangement.rs"]
+mod display_arrangement;
 #[path = "glass-variants.rs"]
 mod glass_variants;
 #[path = "knob-lens.rs"]

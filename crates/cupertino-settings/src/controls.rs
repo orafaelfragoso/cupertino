@@ -84,6 +84,24 @@ pub enum Control {
     Meter {
         value: f64,
     },
+    /// The displays where they lie against each other, as rectangles the pointer drags; a display let go commits
+    /// [`Value::Place`].
+    Arrangement {
+        displays: Vec<Placed>,
+    },
+}
+
+/// A display of [`Control::Arrangement`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    pub title: String,
+    /// Its top-left corner and its size in the desktop, in points.
+    pub at: (i32, i32),
+    pub size: (u32, u32),
+    /// Whether it shows the menu bar.
+    pub main: bool,
+    /// Whether it can be moved: the server named its connector.
+    pub movable: bool,
 }
 
 /// A bar chart of [`Control::Chart`].
@@ -176,6 +194,12 @@ pub enum Value {
     Bool(bool),
     Index(usize),
     Fraction(f64),
+    /// Where a display of an arrangement was let go: its index and its top-left corner, in points.
+    Place {
+        index: usize,
+        x: i32,
+        y: i32,
+    },
 }
 
 impl Control {

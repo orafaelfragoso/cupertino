@@ -13,6 +13,7 @@ mod combo;
 mod date_picker;
 mod dialog;
 mod disclosure;
+mod display_arrangement;
 mod editor;
 mod field;
 mod form;
@@ -50,6 +51,9 @@ mod text;
 mod text_box;
 mod text_menu;
 pub use bar_chart::{BarChart, ChartBar, ChartColor};
+pub use display_arrangement::{
+    ArrangedDisplay, ArrangementSnap, ArrangementState, DisplayArrangement,
+};
 pub use swatch::{Swatch, SwatchFill, SwatchLook};
 mod thumbnail;
 mod tile_sidebar;

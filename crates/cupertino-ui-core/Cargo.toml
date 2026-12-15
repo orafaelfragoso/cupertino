@@ -31,7 +31,7 @@ tracing = "0.1"
 [dev-dependencies]
 cupertino-assets = { path = "../cupertino-assets" }
 cupertino-ui-test = { path = "../cupertino-ui-test" }
-gungraun = "=0.20.0"
+gungraun = "=0.20.1"
 
 [[bench]]
 name = "layout"
